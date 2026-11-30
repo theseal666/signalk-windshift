@@ -71,8 +71,14 @@ how regular those intervals are: metronomic shifts score near 1.0, chaos
 scores 0 — and a low score is the honest answer in unstable conditions, not
 a malfunction. Because peaks and troughs alternate, the next extreme is
 expected about **half a cycle** after the last one; `timeToNextShift` counts
-down live from there. Old extremes expire so a shift from hours ago cannot
-skew the estimate.
+down live from there, rolling forward in half-cycle steps so the countdown
+stays live through the lag between an extreme and its confirmation. Extremes
+are kept for a few of the detected cycles, and a cycle is dropped once no
+extreme has arrived for one and a half periods, so an oscillation that has
+stopped does not linger as a prediction. Anything that acts on a cycle
+requires `certainty` above 0.7; measured against synthetic signals, that gate
+costs about one point of sensitivity on a real oscillation and halves the rate
+at which structureless wind is presented as oscillating.
 
 ### Tack awareness (boat source only)
 
@@ -108,10 +114,16 @@ regardless of the regression slope) catches fast frontal passages that the
 slope alone might understate.
 
 **Rapid shift detector** (5 min vs prior 20 min): compares the circular mean
-of the last 5 minutes to the baseline of the 5–25 minutes before that.
-When they diverge by ≥ 10° the `gradientShift.detected` flag fires.
-Hysteresis prevents flickering at the edge — once triggered, it clears only
-when the gap drops below 5°.
+of the last 5 minutes to the baseline of the 5–25 minutes before that. The
+threshold is adaptive, and that matters: a fixed one assumes the wind is
+otherwise steady, and against a slow oscillation it is not, since every swing
+to an extreme moves the 5-minute level by more than 10° against the preceding
+20 minutes. The flag fires at 10° or at 1.3× the 90th percentile of this
+source's own level changes over the last three hours, whichever is larger, so
+steady wind keeps the 10° floor while a station that swings 20° on its own has
+to do something bigger than that before it counts as a front. The threshold in
+force is reported as `rapidShiftThresholdDeg`. Hysteresis prevents flickering
+at the edge — once triggered, it clears only at half the threshold.
 
 **Speed correlation**: each analyzer maintains a 30-minute rolling speed
 history (`appendWindSpeed`). When a detected gradient shift is simultaneously
@@ -204,12 +216,16 @@ Analyzer state (cycles, calibration, gradient history) rebuilds from live
 data within ~30 min.
 
 **Known limitations:**
-- Cycle metrics need a few completed ≥4° swings — expect zeros for the
-  first ~30 min after a restart or in very light, steady air.
+- Cycle metrics need a few completed ≥4° swings — expect zeros for roughly
+  two cycles after a restart, or indefinitely in very light, steady air.
+- A frontal rotation gentler than about 15° over 20 minutes raises no rapid
+  shift alarm; it shows up in `gradientRate` and `meanDrift1h` instead.
 - The grey "Raw" line only draws when the source publishes raw TWD in real
   time (stations do; the boat does when instruments are live).
-- Gradient thresholds (10° rapid-shift, 20% speed spike) are hard-coded
-  — they will become config options once real-world data shows tuning needs.
+- The rapid-shift floor (10°) and the speed-spike threshold (20%) are
+  hard-coded — they will become config options once real-world data shows
+  tuning needs. `bench/BENCHMARK.md` records how the detector performs at the
+  current values, and `bench/` reruns that measurement.
 - Not yet published to npm (install from GitHub, see below).
 
 **Roadmap:** see [PLAN.md](PLAN.md) for the full milestone history and

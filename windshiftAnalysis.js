@@ -12,6 +12,24 @@ const AWA_DEAD_DOWNWIND_DEADBAND = Math.PI - 0.26; // ignore beyond ~165 degrees
 // after a page reload instead of starting empty
 const HISTORY_MAX_AGE_S = 24 * 3600;
 
+// A cycle is only acted on above this confidence. Measured on synthetic runs,
+// a real oscillation clears 0.7 just as often as it clears 0.5 (95% of
+// samples either way), while structureless wind clears 0.5 a quarter of the
+// time and 0.7 only 6-14% of the time. The higher gate is free sensitivity.
+const CYCLE_CONFIDENCE_GATE = 0.7;
+
+// How long confirmed extremes stay eligible for the period estimate. Tied to
+// the detected cycle rather than to the min/max envelope window, so the
+// longest detectable period is no longer a side effect of an unrelated
+// setting. The floor has to span two peaks plus two troughs (one and a half
+// periods) for the slowest cycle worth chasing, which is about an hour.
+const SHIFT_HISTORY_FLOOR_MS = 130 * 60 * 1000;
+const SHIFT_HISTORY_CYCLES = 3;
+
+// An oscillation that has produced no extreme for this many full periods has
+// stopped oscillating, whatever the last estimate said.
+const CYCLE_STALE_PERIODS = 1.5;
+
 const twdMapper = (datapoint) => datapoint[1];
 
 function normalize(diff) {
@@ -72,7 +90,12 @@ function createAnalyzer() {
   // Zigzag shift detector state
   var swingDir = 0; // 1 = veering, -1 = backing, 0 = not yet determined
   var candVal = null; // running extreme of the current swing (unwrapped)
-  var candTime = null;
+  var candTime = null; // time the running extreme was reached
+  var unwrappedWindow = []; // last three unwrapped samples, for the median filter
+
+  // Adaptive rapid-shift threshold and when it was last recomputed
+  var rapidShiftThresholdDeg = 0;
+  var variabilityComputedAt = 0;
 
   // Tack & Calibration State
   var currentTack = null; // 'port' or 'starboard'
@@ -137,7 +160,7 @@ function createAnalyzer() {
     cyclePeriod = avgInterval;
     certainty = Math.max(0, 1 - (stdDev / (avgInterval / 2)));
 
-    if (dynamic_window && certainty > 0.7) {
+    if (dynamic_window && certainty > CYCLE_CONFIDENCE_GATE) {
       timeseries_timeout_s = avgInterval * 1.5;
     }
   }
@@ -153,14 +176,38 @@ function createAnalyzer() {
       return;
     }
 
-    // Peaks and troughs alternate, so the next extreme is expected about half
-    // a full cycle after the last one
-    const timeSinceLastShift = (now - lastShiftTime) / 1000;
-    timeToNextShift = Math.max(0, cyclePeriod / 2 - timeSinceLastShift);
+    // With the history window no longer expiring extremes quickly, staleness
+    // has to be judged against the cycle itself: if the wind were still
+    // oscillating at this period it would have produced three more extremes
+    // by now, so the estimate is dead rather than merely old.
+    if (now - lastShiftTime > CYCLE_STALE_PERIODS * cyclePeriod * 1000) {
+      cyclePeriod = 0;
+      certainty = 0;
+      timeToNextShift = 0;
+      return;
+    }
+
+    // Peaks and troughs alternate, so extremes are expected every half cycle
+    // after the last confirmed one. Rolling forward in half-cycle steps
+    // instead of clamping at zero matters because confirming an extreme
+    // always lags it: with a short cycle on a slow feed the lag alone can
+    // exceed half a period, and a clamped countdown then reads zero for the
+    // whole time the cycle is locked. The staleness check above bounds how
+    // far this can roll.
+    const half = cyclePeriod / 2;
+    const elapsed = (now - lastShiftTime) / 1000;
+    timeToNextShift = (Math.floor(elapsed / half) + 1) * half - elapsed;
   }
 
   function pruneShiftHistory(now) {
-    const maxAge_ms = timeseries_timeout_s * 3 * 1000;
+    // Fast oscillations are bounded by the five-entry caps on peaks/troughs,
+    // so this window only ever matters for slow ones. Keeping it generous
+    // until a cycle is known is what lets a 40-60 min oscillation be found at
+    // all; once a cycle is known it tightens to a few of those cycles.
+    const maxAge_ms =
+      cyclePeriod > 0
+        ? Math.max(SHIFT_HISTORY_CYCLES * cyclePeriod * 1000, SHIFT_HISTORY_FLOOR_MS)
+        : SHIFT_HISTORY_FLOOR_MS;
     peaks = peaks.filter((p) => now - p.time < maxAge_ms);
     troughs = troughs.filter((p) => now - p.time < maxAge_ms);
   }
@@ -222,7 +269,7 @@ function createAnalyzer() {
   // otherwise over 5 min just to suppress sample noise.
   function gradientSeries(points, windowMs) {
     const smoothMs =
-      certainty > 0.5 && cyclePeriod > 300 && cyclePeriod * 1000 < windowMs / 2
+      certainty > CYCLE_CONFIDENCE_GATE && cyclePeriod > 300 && cyclePeriod * 1000 < windowMs / 2
         ? cyclePeriod * 1000
         : 5 * 60 * 1000;
     return boxcarSmooth(unwrapDeg(points), smoothMs);
@@ -258,7 +305,7 @@ function createAnalyzer() {
     // net 1-h drift exceeds 8° (a front can clock the wind faster than the
     // slope alone would suggest).
     const isDrifting    = Math.abs(gradientRate) > 5 || Math.abs(meanDrift1h) > 8;
-    const isOscillating = certainty > 0.5 && cyclePeriod > 0;
+    const isOscillating = certainty > CYCLE_CONFIDENCE_GATE && cyclePeriod > 0;
 
     if (isOscillating && isDrifting) regime = "mixed";
     else if (isOscillating)          regime = "oscillating";
@@ -299,12 +346,17 @@ function createAnalyzer() {
       oscillationAmplitudeDeg = 0;
     }
 
-    const oscillating = certainty > 0.5 && cyclePeriod > 0;
-    if (!oscillating || Math.abs(oscillationOffsetDeg) < LIFT_DEADBAND_DEG) {
-      liftedTack = 0;
-    } else {
-      liftedTack = oscillationOffsetDeg > 0 ? 1 : -1;
-    }
+    // Which tack the wind lifts right now is a fact about where it sits
+    // relative to its own de-oscillated mean, so it does not need a locked
+    // cycle. The cycle only says how long the lift will last, and regime and
+    // timeToNextShift already carry that. Gating this on an oscillation threw
+    // away the one output that beat chance on a gradient day.
+    liftedTack =
+      Math.abs(oscillationOffsetDeg) < LIFT_DEADBAND_DEG
+        ? 0
+        : oscillationOffsetDeg > 0
+        ? 1
+        : -1;
   }
 
   // Rapid gradient shift: compare circular mean of last 5 min ("recent") against
@@ -314,6 +366,50 @@ function createAnalyzer() {
   // before clearing, so a noisy edge doesn't flicker the flag.
   const RAPID_SHIFT_DEG = 10;
 
+  // Circular-mean level change between a trailing `recentMs` window and the
+  // `baselineMs` window before it, in degrees. This is the quantity the rapid
+  // shift alarm fires on, factored out so the same measure can be used to
+  // learn what a normal level change looks like for this source.
+  function levelChangeDeg(now, recentMs, baselineMs) {
+    const recentStart = now - recentMs;
+    const baselineStart = recentStart - baselineMs;
+    const recentPts = metricsHistory.filter((p) => p.t >= recentStart && p.t <= now);
+    const basePts = metricsHistory.filter((p) => p.t >= baselineStart && p.t < recentStart);
+    if (recentPts.length < 2 || basePts.length < 2) return null;
+    return (
+      normalize(
+        circularMean(recentPts.map((p) => p.avg)) - circularMean(basePts.map((p) => p.avg))
+      ) * 180 / Math.PI
+    );
+  }
+
+  // A fixed 10 deg threshold assumes the wind is otherwise steady. Against a
+  // slow oscillation it is not: every swing to an extreme moves the 5-min
+  // level by more than 10 deg against the preceding 20 min, and a causal
+  // detector has no way to know the wind is about to come back. Rather than
+  // depend on a locked cycle to suppress that (which is circular, since the
+  // slow cycles are exactly the ones hardest to lock), the threshold is
+  // raised to whatever this source has been doing on its own: the 90th
+  // percentile of its own level changes over the last three hours. Steady
+  // wind keeps the 10 deg floor; oscillating wind has to produce a swing
+  // bigger than its own swings before it counts as a front.
+  function updateVariabilityBaseline(now) {
+    if (now - variabilityComputedAt < 5 * 60 * 1000) return;
+    variabilityComputedAt = now;
+    const samples = [];
+    for (let t = now - 3 * 3600 * 1000; t <= now - 5 * 60 * 1000; t += 5 * 60 * 1000) {
+      const d = levelChangeDeg(t, 5 * 60 * 1000, 20 * 60 * 1000);
+      if (d != null) samples.push(Math.abs(d));
+    }
+    if (samples.length < 6) {
+      rapidShiftThresholdDeg = RAPID_SHIFT_DEG;
+      return;
+    }
+    samples.sort((a, b) => a - b);
+    const p90 = samples[Math.floor(0.9 * (samples.length - 1))];
+    rapidShiftThresholdDeg = Math.max(RAPID_SHIFT_DEG, 1.3 * p90);
+  }
+
   function detectRapidShift(now) {
     // A slow oscillation dwells near its extremes for half a cycle, which a
     // fixed 5-min recent window mistakes for a persistent level change. When
@@ -321,7 +417,7 @@ function createAnalyzer() {
     // cycle before it can count as a gradient event — by definition an
     // oscillation would have swung back by then.
     let recentMs = 5 * 60 * 1000;
-    if (certainty > 0.5 && cyclePeriod > 300) {
+    if (certainty > CYCLE_CONFIDENCE_GATE && cyclePeriod > 300) {
       recentMs = Math.max(recentMs, 0.75 * cyclePeriod * 1000);
     }
     const recentStart   = now - recentMs;
@@ -342,12 +438,14 @@ function createAnalyzer() {
 
     rapidShiftDeg = diff;
     const abs = Math.abs(diff);
+    updateVariabilityBaseline(now);
+    const threshold = rapidShiftThresholdDeg || RAPID_SHIFT_DEG;
 
     if (!gradientDetected) {
-      gradientDetected = abs >= RAPID_SHIFT_DEG;
+      gradientDetected = abs >= threshold;
     } else {
       // Hysteresis: clear only when gap drops below half the threshold
-      gradientDetected = abs >= RAPID_SHIFT_DEG / 2;
+      gradientDetected = abs >= threshold / 2;
     }
   }
 
@@ -372,6 +470,12 @@ function createAnalyzer() {
   // Zigzag detector on the unwrapped TWD: an extreme only counts as a shift
   // once the wind has come back by at least shiftThreshold, so wiggles below
   // the threshold never register as peaks or troughs.
+  function markExtreme(list) {
+    list.push({ time: candTime, value: candVal });
+    if (list.length > 5) list.shift();
+    calculateCycle();
+  }
+
   function detectShifts(time, u) {
     if (candVal === null) {
       candVal = u;
@@ -391,26 +495,26 @@ function createAnalyzer() {
       return;
     }
 
+    // Strict comparison matters: a median-filtered series holds the same value
+    // for two consecutive samples around an extreme, and accepting the tie
+    // would drag the recorded extreme a whole sample past where the wind
+    // actually turned.
     if (swingDir === 1) {
-      if (u >= candVal) {
+      if (u > candVal) {
         candVal = u;
         candTime = time;
       } else if (candVal - u >= shiftThreshold) {
-        peaks.push({ time: candTime, value: candVal });
-        if (peaks.length > 5) peaks.shift();
-        calculateCycle();
+        markExtreme(peaks);
         swingDir = -1;
         candVal = u;
         candTime = time;
       }
     } else {
-      if (u <= candVal) {
+      if (u < candVal) {
         candVal = u;
         candTime = time;
       } else if (u - candVal >= shiftThreshold) {
-        troughs.push({ time: candTime, value: candVal });
-        if (troughs.length > 5) troughs.shift();
-        calculateCycle();
+        markExtreme(troughs);
         swingDir = 1;
         candVal = u;
         candTime = time;
@@ -471,6 +575,9 @@ function createAnalyzer() {
       swingDir = 0;
       candVal = null;
       candTime = null;
+      unwrappedWindow = [];
+      rapidShiftThresholdDeg = 0;
+      variabilityComputedAt = 0;
       gradientRate = 0;
       gradientRate3h = 0;
       meanDrift1h = 0;
@@ -571,7 +678,18 @@ function createAnalyzer() {
       }
       last_corrected_twd = current;
 
-      detectShifts(timestamp, unwrappedTWD);
+      // A single averaged sample that wanders 4 deg is noise, not a shift.
+      // The zigzag detector therefore sees a running median of three samples,
+      // reported at the middle sample's own timestamp so extreme timing stays
+      // exact. On real station data this removes most of the spurious
+      // extremes that otherwise pull the period estimate towards half its
+      // true value and make the countdown fire twice as often as shifts come.
+      unwrappedWindow.push({ t: timestamp, u: unwrappedTWD });
+      if (unwrappedWindow.length > 3) unwrappedWindow.shift();
+      if (unwrappedWindow.length === 3) {
+        const sorted = unwrappedWindow.map((p) => p.u).slice().sort((a, b) => a - b);
+        detectShifts(unwrappedWindow[1].t, sorted[1]);
+      }
       // Trend = direction of the current confirmed swing. The zigzag detector
       // only flips direction after a reversal ≥ shiftThreshold, so this shows
       // which way the wind is actually going instead of flickering with every
@@ -612,6 +730,7 @@ function createAnalyzer() {
         regime,            // string
         gradientDetected,  // boolean
         rapidShiftDeg,     // degrees (+ veering, − backing)
+        rapidShiftThresholdDeg, // degrees, adaptive alarm threshold in force
         speedCorrelated,   // boolean
         oscillationMean,        // rad [0, 2π), or null
         oscillationOffsetDeg,   // degrees, + = veered side of mean
