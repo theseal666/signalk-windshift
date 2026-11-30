@@ -9,9 +9,9 @@ and what comes next. Updated with each significant change.
 
 | Branch | Version | Status |
 |---|---|---|
-| `main` | v0.0.6 | Stable, single-source, original upstream + minor fixes |
-| `feature/multi-station` | v0.3.5 | Multi-station, soak test on Pi, **merge pending** |
-| `feature/gradient-detection` | v0.4.0 | Gradient shift detection, **currently deployed on Pi** |
+| `main` | v0.5.0 | Multi-station, gradient detection, benchmarked detector fixes |
+| `feature/multi-station` | v0.3.5 | Merged into main |
+| `feature/gradient-detection` | v0.4.0 | Merged into main |
 
 ---
 
@@ -107,22 +107,81 @@ delta (spread), basic trend. No cycle detection, no prediction.
   settles. Smoke test: pure 8° oscillation → no trigger; sudden 20° shift
   + 25% speed spike → rapidShiftDeg = 19.4°, speedCorrelated = true. ✓
 
+### M10 — Benchmark harness (`bench/`)
+
+A measurement rig for the detector, with ground truth where it can be had.
+- `bench/synthetic.js`: oscillations with known period, amplitude, mean and
+  phase, plus negative controls (pure drift, random walk) and a front control.
+  Scores period error, amplitude error, countdown bias and hit rate, lifted
+  tack against the true displacement, and regime classification.
+- `bench/sweeps.js`: period ceiling against the min/max window, prediction
+  skill against sample cadence, and how well `certainty` separates a real
+  oscillation from structureless wind (20 seeds per class).
+- `bench/replay.js`: real ViVa station series through the same analyzer,
+  scored against a non-causal reference built from one-minute circular means,
+  a forward-looking extreme finder and a Lomb-Scargle periodogram. Includes a
+  constant-interval baseline predictor, so "worse than guessing" is visible.
+- `bench/data/`: 26 h of five-station wind from QuestDB, 2026-11-30.
+- `bench/baseline/`: the pre-fix analyzer, selected with `ANALYZER=`, so every
+  number is a before/after pair.
+- `bench/BENCHMARK.md`: the results and what they mean.
+
+### M11 — Detector fixes from the benchmark (v0.5.0)
+
+Each of these was found by the harness above and is covered by a test in
+`test/cycle-detection.test.js`.
+- **Period ceiling removed.** Confirmed extremes were expiring on three times
+  `timeseries_timeout_s`, the min/max envelope window, which capped the
+  detectable period at about 35 min. They now expire on a multiple of the
+  detected cycle, and a cycle is dropped when no extreme has arrived for one
+  and a half periods. 40-60 min oscillations went from 0 % detected to 84 %.
+- **Adaptive gradient-alarm threshold.** The fixed 10° rapid-shift threshold
+  fired on 60-67 % of samples of a pure slow oscillation. It is now raised to
+  1.3x the 90th percentile of the source's own 5-versus-20-minute level
+  changes over three hours, which drops that to 2-4 % while leaving the alarm
+  latency on a real 25° front unchanged at 423 s.
+- **Median prefilter and strict extreme comparison.** The zigzag detector was
+  confirming 2.3-3.1x as many extremes as the reference on real station data,
+  halving the period estimate. It now runs on a three-sample running median
+  timestamped at the middle sample, and the running extreme updates strictly,
+  so a tie cannot drag the recorded extreme a sample late. Over-count on real
+  data is now 0.94-1.01x.
+- **Countdown rolls forward.** `timeToNextShift` clamped at zero once half a
+  cycle had passed since the last confirmed extreme, and confirmation always
+  lags. It now steps forward in half cycles, so the number is live on 85-96 %
+  of output instead of 46-77 %.
+- **Confidence gate raised to 0.7.** Everything that acts on a cycle uses the
+  same gate. Share of structureless wind presented as oscillating fell from
+  about a quarter to under a tenth, at about one point of sensitivity.
+- **Lifted tack ungated from the cycle.** Which tack is lifted is the sign of
+  the offset to the de-oscillated mean and needs no locked cycle. On 26 h of
+  real data this went from 238 calls at 80 % accuracy to 1675 at 82 %.
+
+Deliberately not done: flushing the averaging buffer on a timer so a 30 s feed
+yields 30 s output. For a feed slower than `twd_buffer_time` the current
+two-sample pairing is useful smoothing, and halving it would hand the detector
+a noisier series for a marginal resolution gain.
+
 ---
 
 ## Currently running on Pi (KarukeraPi, 192.168.0.120)
 
-Branch: `feature/gradient-detection` (v0.4.0)
+Branch: `main`
 
 Config (soak test mode, boat at mooring):
-- TWD source: `environment.observations.viva.vinga.wind.directionTrue`
-- Ignore maneuvers: on
-- Track ViVa stations: 5
+- TWD source: `environment.wind.directionTrue`
+- Ignore maneuvers: on, tack lockout 30 s
+- Shift threshold: 4°, dynamic window on, auto-calibrate off
+- Track ViVa stations: 15
 
 Observations so far:
-- Cycle detection locks in within ~1 h on oscillating days.
+- Cycle detection locks in within about two cycles on oscillating days.
 - Certainty stays low in messy morning gradient — correct behaviour.
 - Persistence works: Pi restarts don't blank the chart.
-- Speed correlation not yet exercised by a real frontal passage.
+- Speed correlation not yet exercised by a real frontal passage, and did not
+  fire once in the 26 h benchmark window.
+- 2026-11-30 was gradient-dominated with no cyclic component, so the
+  oscillation path is still unverified against a real oscillating day.
 
 **⚠ After each deploy:** SignalK restart requires `sudo systemctl restart signalk`
 via a TTY session (SSH without `-t` cannot provide the sudo password prompt).
@@ -166,10 +225,11 @@ Each station already runs its own gradient detector. The missing piece:
   windshift dashboard optionally fetches and renders it.
 
 **R5 — Outlier-shift classifier**
-- Track the amplitude of the last N detected half-cycles.
-- Flag when the current half-cycle amplitude is > 1.5× the recent average.
-- Combined with gradient detection: large outlier + no reversal = gradient.
-- Distinguishes "one big oscillation" from "the mean just moved".
+- Partly delivered by the adaptive rapid-shift threshold in M11, which already
+  compares the current level change against the station's own recent spread.
+- What remains: do the same per half-cycle amplitude rather than per level
+  change, so "one big oscillation" is called out as such instead of merely
+  failing to raise the alarm.
 
 **R6 — Historical regime analysis**
 - Store the `regime` classification with each history point.

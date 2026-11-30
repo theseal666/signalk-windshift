@@ -1,0 +1,287 @@
+{
+  "periodCeiling": [
+    {
+      "periodMin": 5,
+      "win20": {
+        "lockShare": 0.9722222222222222,
+        "periodErr": 0,
+        "falseGradientShare": 0
+      },
+      "win60": {
+        "lockShare": 0.9722222222222222,
+        "periodErr": 0,
+        "falseGradientShare": 0
+      },
+      "win180": {
+        "lockShare": 0.9722222222222222,
+        "periodErr": 0,
+        "falseGradientShare": 0
+      }
+    },
+    {
+      "periodMin": 10,
+      "win20": {
+        "lockShare": 0.9472222222222222,
+        "periodErr": 0,
+        "falseGradientShare": 0.011111111111111112
+      },
+      "win60": {
+        "lockShare": 0.9472222222222222,
+        "periodErr": 0,
+        "falseGradientShare": 0.011111111111111112
+      },
+      "win180": {
+        "lockShare": 0.9472222222222222,
+        "periodErr": 0,
+        "falseGradientShare": 0.011111111111111112
+      }
+    },
+    {
+      "periodMin": 15,
+      "win20": {
+        "lockShare": 0.9222222222222223,
+        "periodErr": 0.009523809523809506,
+        "falseGradientShare": 0.019444444444444445
+      },
+      "win60": {
+        "lockShare": 0.9222222222222223,
+        "periodErr": 0.009523809523809506,
+        "falseGradientShare": 0.019444444444444445
+      },
+      "win180": {
+        "lockShare": 0.9222222222222223,
+        "periodErr": 0.009523809523809506,
+        "falseGradientShare": 0.019444444444444445
+      }
+    },
+    {
+      "periodMin": 20,
+      "win20": {
+        "lockShare": 0.8944444444444445,
+        "periodErr": 0.007142857142857224,
+        "falseGradientShare": 0.027777777777777776
+      },
+      "win60": {
+        "lockShare": 0.8944444444444445,
+        "periodErr": 0.007142857142857224,
+        "falseGradientShare": 0.027777777777777776
+      },
+      "win180": {
+        "lockShare": 0.8944444444444445,
+        "periodErr": 0.007142857142857224,
+        "falseGradientShare": 0.027777777777777776
+      }
+    },
+    {
+      "periodMin": 25,
+      "win20": {
+        "lockShare": 0.8694444444444445,
+        "periodErr": 0.005714285714285779,
+        "falseGradientShare": 0.058333333333333334
+      },
+      "win60": {
+        "lockShare": 0.8694444444444445,
+        "periodErr": 0.005714285714285779,
+        "falseGradientShare": 0.058333333333333334
+      },
+      "win180": {
+        "lockShare": 0.8694444444444445,
+        "periodErr": 0.005714285714285779,
+        "falseGradientShare": 0.058333333333333334
+      }
+    },
+    {
+      "periodMin": 30,
+      "win20": {
+        "lockShare": 0.8444444444444444,
+        "periodErr": 0.004761904761904816,
+        "falseGradientShare": 0.08333333333333333
+      },
+      "win60": {
+        "lockShare": 0.8444444444444444,
+        "periodErr": 0.004761904761904816,
+        "falseGradientShare": 0.08333333333333333
+      },
+      "win180": {
+        "lockShare": 0.8444444444444444,
+        "periodErr": 0.004761904761904816,
+        "falseGradientShare": 0.08333333333333333
+      }
+    },
+    {
+      "periodMin": 35,
+      "win20": {
+        "lockShare": 0.8428571428571429,
+        "periodErr": 0.008163265306122542,
+        "falseGradientShare": 0.08333333333333333
+      },
+      "win60": {
+        "lockShare": 0.8428571428571429,
+        "periodErr": 0.008163265306122542,
+        "falseGradientShare": 0.08333333333333333
+      },
+      "win180": {
+        "lockShare": 0.8428571428571429,
+        "periodErr": 0.008163265306122542,
+        "falseGradientShare": 0.08333333333333333
+      }
+    },
+    {
+      "periodMin": 40,
+      "win20": {
+        "lockShare": 0,
+        "periodErr": null,
+        "falseGradientShare": 0.66875
+      },
+      "win60": {
+        "lockShare": 0.84375,
+        "periodErr": 0.003571428571428517,
+        "falseGradientShare": 0.3416666666666667
+      },
+      "win180": {
+        "lockShare": 0.84375,
+        "periodErr": 0.003571428571428517,
+        "falseGradientShare": 0.3416666666666667
+      }
+    },
+    {
+      "periodMin": 50,
+      "win20": {
+        "lockShare": 0,
+        "periodErr": null,
+        "falseGradientShare": 0.6416666666666667
+      },
+      "win60": {
+        "lockShare": 0.845,
+        "periodErr": 0.005714285714285779,
+        "falseGradientShare": 0.5416666666666666
+      },
+      "win180": {
+        "lockShare": 0.845,
+        "periodErr": 0.005714285714285779,
+        "falseGradientShare": 0.5416666666666666
+      }
+    },
+    {
+      "periodMin": 60,
+      "win20": {
+        "lockShare": 0,
+        "periodErr": null,
+        "falseGradientShare": 0.6013888888888889
+      },
+      "win60": {
+        "lockShare": 0.8430555555555556,
+        "periodErr": 0.01190476190476185,
+        "falseGradientShare": 0.5763888888888888
+      },
+      "win180": {
+        "lockShare": 0.8430555555555556,
+        "periodErr": 0.01190476190476185,
+        "falseGradientShare": 0.5763888888888888
+      }
+    }
+  ],
+  "cadenceSweep": [
+    {
+      "inputCadenceS": 1,
+      "outputCadenceS": 12,
+      "n": 1273,
+      "maeS": 25.45049938278533,
+      "biasS": -4.195645830995425,
+      "hitWithinQuarter": 0.9512961508248232,
+      "periodErr": 0.002857142857142776
+    },
+    {
+      "inputCadenceS": 2,
+      "outputCadenceS": 14,
+      "n": 1077,
+      "maeS": 24.1976168368926,
+      "biasS": -6.738006809037445,
+      "hitWithinQuarter": 0.9563602599814299,
+      "periodErr": 0.004444444444444381
+    },
+    {
+      "inputCadenceS": 5,
+      "outputCadenceS": 20,
+      "n": 756,
+      "maeS": 34.486016628873756,
+      "biasS": -9.95855379188701,
+      "hitWithinQuarter": 0.9272486772486772,
+      "periodErr": 0.004761904761904816
+    },
+    {
+      "inputCadenceS": 10,
+      "outputCadenceS": 30,
+      "n": 478,
+      "maeS": 28.87059175134489,
+      "biasS": -3.583980872683838,
+      "hitWithinQuarter": 0.9581589958158996,
+      "periodErr": 0.007142857142857224
+    },
+    {
+      "inputCadenceS": 15,
+      "outputCadenceS": 30,
+      "n": 491,
+      "maeS": 29.087867326156516,
+      "biasS": -6.050334594122822,
+      "hitWithinQuarter": 0.955193482688391,
+      "periodErr": 0.007142857142857224
+    },
+    {
+      "inputCadenceS": 30,
+      "outputCadenceS": 60,
+      "n": 223,
+      "maeS": 29.73094170403583,
+      "biasS": -14.91351697629726,
+      "hitWithinQuarter": 0.9147982062780269,
+      "periodErr": 0
+    },
+    {
+      "inputCadenceS": 60,
+      "outputCadenceS": 120,
+      "n": 121,
+      "maeS": 68.24085005903184,
+      "biasS": -5.785123966942224,
+      "hitWithinQuarter": 0.8429752066115702,
+      "periodErr": 0.02857142857142852
+    },
+    {
+      "inputCadenceS": 120,
+      "outputCadenceS": 240,
+      "n": 64,
+      "maeS": 107,
+      "biasS": -98,
+      "hitWithinQuarter": 0.734375,
+      "periodErr": 0.04
+    }
+  ],
+  "discrimination": [
+    {
+      "signal": "sine P=10min amp=12",
+      "n": 7200,
+      "certaintyMedian": 0.8930955032350303,
+      "certaintyP90": 1,
+      "shareOver05": 0.9469444444444445,
+      "shareOver07": 0.9469444444444445,
+      "shareOscillatingRegime": 0.9469444444444445
+    },
+    {
+      "signal": "random walk",
+      "n": 7200,
+      "certaintyMedian": 0,
+      "certaintyP90": 0.7432141711330559,
+      "shareOver05": 0.23805555555555555,
+      "shareOver07": 0.1386111111111111,
+      "shareOscillatingRegime": 0.23805555555555555
+    },
+    {
+      "signal": "red noise (AR1)",
+      "n": 7200,
+      "certaintyMedian": 0.2586701536091768,
+      "certaintyP90": 0.6363636363636364,
+      "shareOver05": 0.24375,
+      "shareOver07": 0.057777777777777775,
+      "shareOscillatingRegime": 0.24375
+    }
+  ]
+}
