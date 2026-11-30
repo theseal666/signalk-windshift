@@ -9,9 +9,25 @@ and what comes next. Updated with each significant change.
 
 | Branch | Version | Status |
 |---|---|---|
-| `main` | v0.5.0 | Multi-station, gradient detection, benchmarked detector fixes |
-| `feature/multi-station` | v0.3.5 | Merged into main |
-| `feature/gradient-detection` | v0.4.0 | Merged into main |
+| `main` | v0.5.0 | **Everything merged, and what the Pi runs** |
+| `feature/multi-station` | v0.3.5 | Contained in `main` |
+| `feature/gradient-detection` | v0.4.1 | Contained in `main` apart from its own docs, merged 2026-12-01 |
+
+The feature branches' code was folded into `main` in September 2026. Two
+things the September note claimed did not actually hold, and both cost time
+on 2026-11-30, so they are recorded here rather than quietly corrected:
+neither branch was deleted from GitHub, and `feature/gradient-detection`
+carried one doc-only commit (`c7e7c49`, the README Quick Start and the M10
+entry below) that never reached `main` until 2026-12-01. The Pi's install was
+still pinned to that branch's ref, so it was running code without the M11
+config validation while its own README described features `main` had no
+record of. The branch ref is the thing to repoint or drop; the September note
+warned about exactly this.
+
+**Caveat:** the consolidation went ahead of the soak-test gate originally set
+for it (R2 called for capturing a real frontal passage with
+`gradientDetected` firing correctly before merging). That validation still
+has not happened — see "Currently running on Pi".
 
 ---
 
@@ -107,7 +123,41 @@ delta (spread), basic trend. No cycle detection, no prediction.
   settles. Smoke test: pure 8° oscillation → no trigger; sudden 20° shift
   + 25% speed spike → rapidShiftDeg = 19.4°, speedCorrelated = true. ✓
 
-### M10 — Benchmark harness (`bench/`)
+### M10 — Branch consolidation + dashboard overflow fix (v0.4.1, September 2026)
+- **Layout fix**: the dashboard could grow taller than one screen when the
+  `#gradient-alert` warning banner appeared — the flex layout wasn't letting
+  the chart area shrink to absorb the extra height. Fixed with
+  `min-height: 0` on `main`/`#chart-container`/`#overlay-container`,
+  `flex-shrink: 0` on the fixed-height bars, and a `100dvh` fallback for
+  mobile browser chrome. `public/style.css` only, no behavioral change.
+- **Branch consolidation**: `feature/multi-station` and
+  `feature/gradient-detection` fast-forward merged into `main`; both old
+  branches deleted from GitHub after confirming (via GitHub compare) that
+  `main` is a strict superset of each. `main` is now the only branch and the
+  one the Pi's `~/.signalk` install should eventually track (currently still
+  pinned to the deleted `feature/gradient-detection` ref name, which still
+  resolves because git keeps the commit reachable through `main`, but should
+  be repointed to `#main` — or no ref at all — before it causes confusion).
+- **npm publish**: still not done (see R2 below) — this milestone covers only
+  the merge-to-main half of R2, not the publish half.
+### M11 — Config validation (v0.4.1, October 2026)
+- **Refuses a wind ANGLE as the TWD source.** This plugin analyses a compass
+  bearing the wind blows from. Point it at an angle relative to the boat and
+  every tack flips the sign, so it reads your own steering as wind movement.
+  Karukera sailed 2026-10-03 with `twd_source_path` set to
+  `environment.wind.angleTrueWater`: replaying the logged streams, the
+  misconfiguration reported a 90.9° swing where the real one was 21.6°, a
+  period of 94 s against a true 217 s, never once classified the breeze as
+  oscillating in 874 emissions, and called the opposite tack lifted. Nothing
+  in the output looked broken, which is why the check exists.
+- **Flags `auto_calibrate` together with `ignore_maneuvers`.** Calibration
+  needs the tack, which comes from `setAWA`/`setHeading`, which are only
+  subscribed when maneuvers are tracked. Set both and the calibrator silently
+  never runs: `calibrationOffset` stayed 0.000 for the whole of that sail.
+- Both surface in the plugin status line, not just the log, and are covered by
+  `test/config-validation.test.js`.
+
+### M12 — Benchmark harness (`bench/`)
 
 A measurement rig for the detector, with ground truth where it can be had.
 - `bench/synthetic.js`: oscillations with known period, amplitude, mean and
@@ -126,9 +176,9 @@ A measurement rig for the detector, with ground truth where it can be had.
   number is a before/after pair.
 - `bench/BENCHMARK.md`: the results and what they mean.
 
-### M11 — Detector fixes from the benchmark (v0.5.0)
+### M13 — Detector fixes from the benchmark (v0.5.0, December 2026)
 
-Each of these was found by the harness above and is covered by a test in
+Each of these was found by the M12 harness and is covered by a test in
 `test/cycle-detection.test.js`.
 - **Period ceiling removed.** Confirmed extremes were expiring on three times
   `timeseries_timeout_s`, the min/max envelope window, which capped the
@@ -166,7 +216,9 @@ a noisier series for a marginal resolution gain.
 
 ## Currently running on Pi (KarukeraPi, 192.168.0.120)
 
-Branch: `main`
+Branch: `main` (v0.5.0) — multi-station, gradient detection, the M10 layout
+fix and the M13 detector fixes. Deployed 2026-12-01; the previous install was
+pinned to the `feature/gradient-detection` ref at v0.4.1.
 
 Config (soak test mode, boat at mooring):
 - TWD source: `environment.wind.directionTrue`
@@ -178,10 +230,13 @@ Observations so far:
 - Cycle detection locks in within about two cycles on oscillating days.
 - Certainty stays low in messy morning gradient — correct behaviour.
 - Persistence works: Pi restarts don't blank the chart.
-- Speed correlation not yet exercised by a real frontal passage, and did not
-  fire once in the 26 h benchmark window.
+- **Speed correlation still not exercised by a real frontal passage.** It is
+  measured against the synthetic front in `bench/synthetic.js` and against
+  26 h of real station wind, and did not fire once on the latter. This is the
+  open item carried over from before the M10 consolidation.
 - 2026-11-30 was gradient-dominated with no cyclic component, so the
-  oscillation path is still unverified against a real oscillating day.
+  oscillation path is verified against synthetic truth but not against a real
+  oscillating day. The nightly job in `../windshift-daily` waits for one.
 
 **⚠ After each deploy:** SignalK restart requires `sudo systemctl restart signalk`
 via a TTY session (SSH without `-t` cannot provide the sudo password prompt).
@@ -201,11 +256,11 @@ Each station already runs its own gradient detector. The missing piece:
 - Emit `environment.wind.windshift.gradientShift.approachingETA` (seconds).
 - Dashboard: "Gradient shift approaching from Vinga — ETA ~8 min".
 
-**R2 — Merge feature/multi-station → main + npm publish**
-- Run soak test until at least one frontal passage is captured with
-  `gradientDetected` firing correctly.
-- Merge feature/multi-station to main (v1.0.0).
-- Merge gradient-detection on top.
+**R2 — npm publish** *(merge-to-main half completed in M10; this item now
+covers only the publish itself)*
+- Continue the soak test until at least one frontal passage is captured with
+  `gradientDetected` firing correctly on real data (still outstanding —
+  see "Currently running on Pi" above).
 - `npm publish` (requires 2FA OTP).
 
 **R3 — Notification / alarm output**
@@ -225,7 +280,7 @@ Each station already runs its own gradient detector. The missing piece:
   windshift dashboard optionally fetches and renders it.
 
 **R5 — Outlier-shift classifier**
-- Partly delivered by the adaptive rapid-shift threshold in M11, which already
+- Partly delivered by the adaptive rapid-shift threshold in M13, which already
   compares the current level change against the station's own recent spread.
 - What remains: do the same per half-cycle amplitude rather than per level
   change, so "one big oscillation" is called out as such instead of merely
