@@ -137,6 +137,15 @@ requires `certainty` above 0.7; measured against synthetic signals, that gate
 costs about one point of sensitivity on a real oscillation and halves the rate
 at which structureless wind is presented as oscillating.
 
+Two limits bound what counts as a cycle at all. A period is only believed once
+**three** same-type intervals agree, because two of them are two wiggles and
+meandering wind produces those without oscillating. And a period above
+**45 minutes** is refused outright: beyond that a shift is sailed rather than
+tacked on, and in practice a claim that slow is a gradient rotation whose
+wiggles happened to alternate. Both were added after three days of shore
+station wind showed the detector publishing a 106 minute "oscillation" on a
+frontal day.
+
 ### Tack awareness (boat source only)
 
 Two triggers pause data collection during maneuvers (the "don't chase your
@@ -286,8 +295,11 @@ Analyzer state (cycles, calibration, gradient history) rebuilds from live
 data within ~30 min.
 
 **Known limitations:**
-- Cycle metrics need a few completed ≥4° swings — expect zeros for roughly
-  two cycles after a restart, or indefinitely in very light, steady air.
+- Cycle metrics need three same-type intervals, so expect zeros for roughly
+  two full cycles after a restart, or indefinitely in very light, steady air.
+- Oscillations slower than 45 minutes are refused by design. If the wind
+  genuinely swings on an hour-long period, the plugin will report it as drift,
+  not as a cycle to tack on.
 - A frontal rotation gentler than about 15° over 20 minutes raises no rapid
   shift alarm; it shows up in `gradientRate` and `meanDrift1h` instead.
 - The grey "Raw" line only draws when the source publishes raw TWD in real
@@ -298,8 +310,13 @@ data within ~30 min.
   current values, and `bench/` reruns that measurement.
 - The gradient/rapid-shift detector has not been validated against a real
   frontal passage on the water. It is measured against synthetic fronts and
-  against 26 h of real station wind, which contained none, so `speedCorrelated`
-  in particular has never once fired on live data.
+  against three days of real station wind, so `speedCorrelated` in particular
+  has never once fired on live data.
+- The tack-timing countdown has not been shown to beat guessing on gradient
+  wind. Over fifteen station-days it is even with always answering the median
+  shift interval. That is the expected result on wind with no oscillation in
+  it, and the plugin now rarely claims a cycle on such wind, but an oscillating
+  day is still needed to show the prediction works.
 - Not yet published to npm (install from GitHub, see below).
 
 **Roadmap:** see [PLAN.md](PLAN.md) for the full milestone history and

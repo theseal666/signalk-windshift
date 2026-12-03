@@ -1,16 +1,24 @@
 # Benchmark: cyclic wind-shift detection
 
-Builds compared: v0.4.1, the build that was running on KarukeraPi, against
-v0.5.0 in this repository. Both are driven through the same harness, so every
-number below is a before/after pair. `ANALYZER=bench/baseline/windshiftAnalysis.v0.4.1.js`
-selects the old build.
+Builds compared: v0.4.1, the build that was running on KarukeraPi before any
+of this work, then v0.5.0, then v0.5.1. All three are driven through the same
+harness, so every number below is a before/after pair.
+`ANALYZER=bench/baseline/windshiftAnalysis.v0.4.1.js` or
+`.../windshiftAnalysis.v0.5.0.js` selects an earlier build.
+
+Sections up to and including the replay of 2026-11-30 compare v0.4.1 with
+v0.5.0. The two sections at the end, on the cycle ceiling, compare v0.5.0
+with v0.5.1 and were written after three nights of unattended checks turned
+up a failure the first round could not see.
 
 Configuration under test: the live one from KarukeraPi, `twd_buffer_time` 10 s,
 `min_max_calc_time` 20 min, `shift_threshold_deg` 4, `dynamic_window` on,
 `auto_calibrate` off.
 
 Real data: 26 h of ViVa station wind from the QuestDB instance on the Pi,
-2026-11-29 21:10 to 2026-11-30 23:10, five stations at 30 s raw cadence.
+2026-11-29 21:10 to 2026-11-30 23:10, five stations at 30 s raw cadence. The
+ceiling sections below add 2026-12-01 and 2026-12-02, collected the same way
+by the nightly check in `../../windshift-daily`.
 
 Two benchmarks run. The synthetic one feeds oscillations whose period,
 amplitude, mean and phase are known exactly. The replay one feeds the real
@@ -29,6 +37,9 @@ nothing above about 35 min could ever be seen. Extremes are now kept for a
 multiple of the detected cycle, with a floor wide enough to bootstrap an
 hour-long one, and a cycle is dropped once no extreme has arrived for one and a
 half periods, which is a far better staleness test than an arbitrary window.
+Removing the accident left nothing at the top end at all, which turned out to
+matter on real wind three days later; the ceiling that replaced it is in "The
+cycle ceiling" below.
 
 **The gradient alarm fired on the oscillations it was meant to be distinguished
 from.** `detectRapidShift` compared a 5 min window against the preceding 20 min,
@@ -96,6 +107,10 @@ The band from 40 to 60 minutes went from invisible, and actively misreported as 
 gradient shift, to tracked with the period recovered to about 1 %. Nothing below
 35 minutes was traded away for it; the small losses in lock share are the higher
 confidence gate, and the false gradient rate improves there too.
+
+v0.5.1 gives the 50 and 60 minute rows back deliberately: both return to a lock
+share of zero, because a cycle that slow is no longer called an oscillation at
+all. The reasoning and the cost are in "The cycle ceiling" below.
 
 ## Synthetic: prediction and timing
 
@@ -192,6 +207,95 @@ shorter structure that genuinely exists in these series over the longer one that
 carries more power. Whether that is wrong depends on which one a tactician would
 sail on, and that question needs a day with a real oscillation to settle.
 
+## The cycle ceiling: what three unattended nights found
+
+The nightly check in `../../windshift-daily` replayed each day's five stations
+without supervision. Three nights in, all three verdicts were gradient-day, so
+the oscillating day is still owed. What the three days did show was a failure
+v0.5.0's own benchmark could not: with the accidental period ceiling gone and
+nothing in its place, the detector began claiming cycles far too slow to tack
+on.
+
+| Day | Station | Claimed cycle | Claim share | Countdown vs a constant guess |
+|---|---|---|---|---|
+| 2026-12-02 | skallen | 106.2 min | 19.8 % | 1.44 |
+| 2026-12-02 | hamneskar | 46.6 min | 5.4 % | 1.31 |
+| 2026-12-01 | skallen | 28.7 min | 7.1 % | 1.01 |
+| 2026-12-01 | hamneskar | 27.0 min | 8.5 % | 1.26 |
+
+2026-12-02 was a frontal day, 100 to 135° of net rotation at every station.
+`calculateCycle` needs two same-type intervals, and two slow wiggles on a
+meandering rotation satisfy that, so half a day's turning was published as a
+106 minute oscillation for a fifth of the day. Across all fifteen station-days
+the countdown beat a constant-interval guess seven times out of fifteen, and
+the two worst losses were the two longest claims.
+
+Two changes. `CYCLE_MAX_PERIOD_S` refuses any period above 45 minutes, which is
+the same band the nightly check uses to decide whether a day had a tactical
+oscillation at all; a detector claiming periods its own measurement job would
+not credit is incoherent. `CYCLE_MIN_INTERVALS` raises the evidence needed from
+two same-type intervals to three, so the third has to agree with the first two
+and the variance test has something it can fail on.
+
+### What it cost on synthetic signals
+
+| True period | Lock share v0.5.0 → v0.5.1 | Period error |
+|---|---|---|
+| 5 min | 96.1 % → 95.6 % | unchanged |
+| 10 min | 93.1 % → 91.7 % | unchanged |
+| 15 min | 91.9 % → 89.7 % | unchanged |
+| 20 min | 89.2 % → 86.4 % | unchanged |
+| 25 min | 86.7 % → 83.3 % | unchanged |
+| 30 min | 83.9 % → 79.7 % | unchanged |
+| 35 min | 84.0 % → 79.8 % | unchanged |
+| 40 min | 84.2 % → 79.8 % | unchanged |
+| 50 min | 84.3 % → 0 % | refused by design |
+| 60 min | 84.0 % → 0 % | refused by design |
+
+The third interval costs half a point of lock share at five minutes and three
+to four points from 20 minutes up, with the period itself recovered exactly as
+well as before. It buys more than it costs on structureless wind:
+over twenty six-hour runs per class, a random walk is called oscillating
+11.7 % of the time under v0.5.0 and 1.0 % under v0.5.1, and red noise falls
+from 5.4 % to 4.1 %. Two alternating wiggles are something noise produces
+readily; three consistent intervals are not.
+
+The false-gradient rate on 50 and 60 minute oscillations stays at 2 to 4 %
+even though no cycle is locked there any more. That guard is carried by the
+adaptive rapid-shift threshold, not by the cycle, which is the right division
+of labour: the threshold needs no period estimate to work.
+
+### What it did on the real days
+
+| Day | Station | Claimed cycle | Claim share | Countdown vs constant |
+|---|---|---|---|---|
+| 2026-12-02 | skallen | 106.2 → 18.1 min | 19.8 → 3.4 % | 1.44 → 1.10 |
+| 2026-12-02 | hamneskar | 46.6 → 16.9 min | 5.4 → 2.0 % | 1.31 → 1.10 |
+| 2026-12-02 | ringhals | 11.7 → 10.8 min | 11.3 → 9.4 % | 0.65 → 0.84 |
+| 2026-12-02 | vinga | 12.4 → 11.8 min | 8.4 → 6.2 % | 0.71 → 0.84 |
+| 2026-12-01 | hamneskar | 27.0 → 26.9 min | 8.5 → 7.5 % | 1.26 → 1.23 |
+
+Over all fifteen station-days: claim share 7.8 % → 5.9 %, the share of output
+calling the wind oscillating or mixed 1.6 % → 0.3 %, extreme over-count
+unchanged at 0.80 to 1.06, lifted tack unchanged at 83 % of about 4050 calls.
+The countdown beats a constant guess on eight of fifteen station-days instead
+of seven, median ratio 1.01 → 0.99.
+
+That last pair of numbers is the honest limit of this change. The ceiling
+removes the absurd claims and cuts the claim rate on frontal wind by a factor
+of three to six, but it does not make the countdown good on gradient wind: it
+is still roughly even with answering "the median interval" every time. The
+worst single station-day, skallen on 2026-11-30 at 1.50, is untouched, because
+it claims 12.9 minutes for 1.4 % of the day — a small sample scoring badly, not
+a period the ceiling has any opinion about.
+
+One guess that the measurement refuted: the over-long claim also widens
+`detectRapidShift`'s recent window to three quarters of a cycle, so an
+80-minute window should have been swallowing fronts. Over the three days
+gradient episodes went 80 → 78 with 42 persisting either way, so on this data
+it was not happening. The ceiling bounds that window as a side effect, and
+that is all that can be claimed for it.
+
 ## Still owed
 
 A benchmark against an oscillating day. The right dataset is a spring or summer
@@ -199,7 +303,17 @@ afternoon with a thermal gradient, ideally with the boat's own masthead feed
 alongside the stations, and the scripts here will score it without modification.
 Everything above establishes that the detector works on oscillations it is given
 and no longer invents them when it is not, but the periods it prefers on real
-wind have not been checked against a case where the right answer is known.
+wind have not been checked against a case where the right answer is known. Three
+nights of unattended checks, 2026-11-30 through 2026-12-02, all came back
+gradient-day, so the wait continues.
+
+A countdown worth trusting on gradient wind. On fifteen station-days it is even
+with answering "the median interval" every time. That is the expected result on
+wind with no oscillation to predict, and the claim rate is now low enough that
+it is rarely asked, but it is not evidence that the prediction works. The
+oscillating day above is what would settle it.
+
+`speedCorrelated` has never fired on live data, across all three days.
 
 ## Reproducing
 
@@ -208,19 +322,27 @@ npx mocha test/*.js
 ```
 
 ```
-node bench/synthetic.js > bench/results/synthetic-v0.5.0.json
+node bench/synthetic.js > bench/results/synthetic-v0.5.1.json
 ```
 
 ```
-node bench/sweeps.js > bench/results/sweeps-v0.5.0.json
+node bench/sweeps.js > bench/results/sweeps-v0.5.1.json
 ```
 
 ```
-node bench/replay.js bench/data vinga hamneskar skallen mitholmarna ringhals > bench/results/replay-viva-2026-11-30-v0.5.0.json
+node bench/replay.js bench/data vinga hamneskar skallen mitholmarna ringhals > bench/results/replay-viva-2026-11-30-v0.5.1.json
 ```
 
 Prefix any of those with `ANALYZER=bench/baseline/windshiftAnalysis.v0.4.1.js`
-to rerun it against the old build.
+or `ANALYZER=bench/baseline/windshiftAnalysis.v0.5.0.js` to rerun it against an
+earlier build.
+
+The later days replay from the nightly check's own archive, which keeps each
+day's exported series gzipped:
+
+```
+mkdir -p /tmp/d && for f in ../windshift-daily/days/2026-12-02/raw/*.csv.gz; do zcat "$f" > "/tmp/d/$(basename "$f" .gz)"; done
+```
 
 `bench/data` holds the exported station series. To export a fresh day from the
 QuestDB instance on the Pi, per station and path:

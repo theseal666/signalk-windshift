@@ -9,7 +9,7 @@ and what comes next. Updated with each significant change.
 
 | Branch | Version | Status |
 |---|---|---|
-| `main` | v0.5.0 | **Everything merged, and what the Pi runs** |
+| `main` | v0.5.1 | **Everything merged, and what the Pi runs** |
 | `feature/multi-station` | v0.3.5 | Contained in `main` |
 | `feature/gradient-detection` | v0.4.1 | Contained in `main` apart from its own docs, merged 2026-12-01 |
 
@@ -185,6 +185,7 @@ Each of these was found by the M12 harness and is covered by a test in
   detectable period at about 35 min. They now expire on a multiple of the
   detected cycle, and a cycle is dropped when no extreme has arrived for one
   and a half periods. 40-60 min oscillations went from 0 % detected to 84 %.
+  Nothing replaced the accident at the top end, which M14 had to correct.
 - **Adaptive gradient-alarm threshold.** The fixed 10° rapid-shift threshold
   fired on 60-67 % of samples of a pure slow oscillation. It is now raised to
   1.3x the 90th percentile of the source's own 5-versus-20-minute level
@@ -212,13 +213,39 @@ yields 30 s output. For a feed slower than `twd_buffer_time` the current
 two-sample pairing is useful smoothing, and halving it would hand the detector
 a noisier series for a marginal resolution gain.
 
+### M14 — Cycle ceiling (v0.5.1, December 2026)
+
+Found by the nightly check, not by the M12 harness: three unattended nights on
+real station wind, which the harness's single benchmark day could not show.
+
+- **`CYCLE_MAX_PERIOD_S`, 45 minutes.** M13 removed the accidental ceiling and
+  put nothing in its place, so on 2026-12-02, a frontal day with 100-135° of
+  net rotation, skallen published a 106 min "oscillation" for a fifth of the
+  day and hamneskar a 47 min one. Those were the two worst countdowns of the
+  fifteen station-days measured. The limit is the same band the nightly check
+  uses to decide whether a day oscillated at all.
+- **`CYCLE_MIN_INTERVALS`, three.** `calculateCycle` believed two same-type
+  intervals, which is two wiggles — something meandering wind produces without
+  oscillating. Over twenty runs per class this cut the share of a random walk
+  called oscillating from 11.7 % to 1.0 %.
+
+Cost: 50 and 60 min oscillations go back to 0 % detected, deliberately, and
+lock share falls three to four points from 20 min up. Claim share on the three
+real days fell from 7.8 % to 5.9 %, and the countdown now beats a constant
+guess on eight of fifteen station-days instead of seven.
+
+What this does not fix: the countdown is still only even with a constant guess
+on gradient wind. See "Still owed" in `bench/BENCHMARK.md`.
+
 ---
 
 ## Currently running on Pi (KarukeraPi, 192.168.0.120)
 
-Branch: `main` (v0.5.0) — multi-station, gradient detection, the M10 layout
-fix and the M13 detector fixes. Deployed 2026-12-01; the previous install was
-pinned to the `feature/gradient-detection` ref at v0.4.1.
+Branch: `main` (v0.5.1) — multi-station, gradient detection, the M10 layout
+fix, the M13 detector fixes and the M14 cycle ceiling. v0.5.0 was deployed
+2026-12-01 and restarted into service at 08:35; v0.5.1 on 2026-12-03. The
+install before that was pinned to the `feature/gradient-detection` ref at
+v0.4.1.
 
 Config (soak test mode, boat at mooring):
 - TWD source: `environment.wind.directionTrue`

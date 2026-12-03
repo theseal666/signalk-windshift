@@ -21,14 +21,30 @@ const CYCLE_CONFIDENCE_GATE = 0.7;
 // How long confirmed extremes stay eligible for the period estimate. Tied to
 // the detected cycle rather than to the min/max envelope window, so the
 // longest detectable period is no longer a side effect of an unrelated
-// setting. The floor has to span two peaks plus two troughs (one and a half
-// periods) for the slowest cycle worth chasing, which is about an hour.
+// setting. The floor has to span CYCLE_MIN_INTERVALS same-type intervals at
+// CYCLE_MAX_PERIOD_S, which is two full periods, with room left over for the
+// lag between an extreme and its confirmation.
 const SHIFT_HISTORY_FLOOR_MS = 130 * 60 * 1000;
 const SHIFT_HISTORY_CYCLES = 3;
 
 // An oscillation that has produced no extreme for this many full periods has
 // stopped oscillating, whatever the last estimate said.
 const CYCLE_STALE_PERIODS = 1.5;
+
+// The longest cycle worth calling an oscillation. Beyond this a shift is
+// sailed rather than tacked on, and in practice a claim this long is a slow
+// gradient rotation whose wiggles happened to alternate. On three days of
+// shore-station wind the only station-days where the countdown lost to a
+// constant guess by more than a quarter were the two claiming 47 and 106
+// minutes. This replaces the accidental ceiling that used to fall out of
+// the min/max envelope window: same effect at the top end, but chosen, and
+// no longer moving when an unrelated setting changes.
+const CYCLE_MAX_PERIOD_S = 45 * 60;
+
+// Same-type intervals required before a period is believed. Two of them are
+// two wiggles, which meandering wind produces without oscillating at all,
+// and the variance test cannot fail on two numbers the way it can on three.
+const CYCLE_MIN_INTERVALS = 3;
 
 const twdMapper = (datapoint) => datapoint[1];
 
@@ -148,12 +164,23 @@ function createAnalyzer() {
       intervals.push((troughs[i].time - troughs[i - 1].time) / 1000);
     }
 
-    if (intervals.length < 2) {
+    if (intervals.length < CYCLE_MIN_INTERVALS) {
       certainty = 0;
       return;
     }
 
     const avgInterval = intervals.reduce((a, b) => a + b) / intervals.length;
+
+    // Too slow to be an oscillation. Dropping the period as well as the
+    // confidence matters: everything downstream gates on both, and a stale
+    // over-long period left in place would keep widening the gradient
+    // window and keep the countdown rolling.
+    if (avgInterval > CYCLE_MAX_PERIOD_S) {
+      cyclePeriod = 0;
+      certainty = 0;
+      return;
+    }
+
     const variance = intervals.reduce((a, b) => a + Math.pow(b - avgInterval, 2), 0) / intervals.length;
     const stdDev = Math.sqrt(variance);
 

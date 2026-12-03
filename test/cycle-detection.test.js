@@ -58,11 +58,14 @@ describe('cyclic shift detection', () => {
     assert.closeTo(last.cyclePeriod, 600, 60);
   });
 
-  it('locks onto a 50 minute oscillation, which the period ceiling used to block', () => {
+  it('refuses a 50 minute swing, just the other side of the ceiling', () => {
+    // The companion to the 40 minute case below: together they pin the
+    // ceiling from both sides. The accidental ceiling this replaced sat at
+    // whatever the min/max envelope window happened to be; this one is a
+    // judgement about what a tactician can use, so it is worth pinning.
     const out = drive(sine(3000, 14), 12 * 3000);
-    const locked = out.filter((e) => e.m.cyclePeriod > 0 && e.m.certainty > 0.7);
-    assert.isAbove(locked.length / out.length, 0.6, 'slow cycles must be detectable');
-    assert.closeTo(locked[locked.length - 1].m.cyclePeriod, 3000, 300);
+    const claimed = out.filter((e) => e.m.cyclePeriod > 0 && e.m.certainty > 0.7);
+    assert.isEmpty(claimed, '50 min is past the ceiling');
   });
 
   it('does not report a slow oscillation as a gradient shift', () => {
@@ -125,6 +128,50 @@ describe('cyclic shift detection', () => {
     }
     const unlocked = displaced.filter((e) => e.m.certainty <= 0.7);
     assert.isNotEmpty(unlocked, 'and it is published without a locked cycle');
+  });
+
+  it('refuses a cycle slower than the tactical ceiling', () => {
+    // 90 min is a gradient rotation, not something to tack on. Before the
+    // ceiling this locked and was published as an oscillation, and the
+    // countdown it produced was worse than guessing a constant interval.
+    const out = drive(sine(5400, 14), 12 * 3600);
+    const claimed = out.filter((e) => e.m.cyclePeriod > 0 && e.m.certainty > 0.7);
+    assert.isEmpty(claimed, 'a 90 minute swing must not be called an oscillation');
+    const over = out.filter((e) => e.m.cyclePeriod > 45 * 60);
+    assert.isEmpty(over, 'no period above the ceiling may ever be published');
+  });
+
+  it('still locks the slowest oscillation that is worth tacking on', () => {
+    const out = drive(sine(2400, 14), 12 * 3600);
+    const locked = out.filter((e) => e.m.cyclePeriod > 0 && e.m.certainty > 0.7);
+    assert.isAbove(locked.length / out.length, 0.6, '40 min is inside the ceiling');
+    assert.closeTo(locked[locked.length - 1].m.cyclePeriod, 2400, 240);
+  });
+
+  it('needs three intervals, not two wiggles, before believing a period', () => {
+    // Two same-type intervals are two wiggles, which meandering wind makes
+    // without oscillating. The third must agree, so the earliest a 10 min
+    // cycle can lock is two full periods in rather than one and a half.
+    const out = drive(sine(600, 12), 6 * 3600);
+    const first = out.find((e) => e.m.cyclePeriod > 0 && e.m.certainty > 0.7);
+    assert.isDefined(first, 'it must still lock eventually');
+    assert.isAtLeast(first.s, 1200, 'three intervals span two full periods');
+  });
+
+  it('catches a front on wind that was meandering slowly beforehand', () => {
+    // detectRapidShift widens its recent window to three quarters of a
+    // locked cycle, and the adaptive threshold rises with the station's own
+    // swing, so wind that was already wandering 20 degrees is the case where
+    // a real front is most likely to be talked out of. It must not be.
+    const meanderThenFront = (s) => {
+      const base = 240 + 10 * Math.sin((2 * Math.PI * s) / 6000);
+      const frontAt = 3 * 3600;
+      if (s < frontAt) return base;
+      return base + 25 * Math.min(1, (s - frontAt) / 600);
+    };
+    const out = drive(meanderThenFront, 4 * 3600);
+    const alarmed = out.filter((e) => e.s > 3 * 3600 && e.m.gradientDetected);
+    assert.isNotEmpty(alarmed, 'a 25 degree front in 10 minutes must raise the alarm');
   });
 
   it('raises the rapid-shift threshold above a station\'s own swing', () => {

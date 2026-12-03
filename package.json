@@ -1,6 +1,6 @@
 {
   "name": "@jwallinder/windshift",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "SignalK plugin and live dashboard for wind-shift analysis: cyclic oscillation detection with tack-timing prediction, gradient/persistent-shift detection, and multi-station (ViVa shore station) tracking",
   "main": "index.js",
   "scripts": {
